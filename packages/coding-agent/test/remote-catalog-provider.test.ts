@@ -73,6 +73,7 @@ afterEach(() => vi.restoreAllMocks());
 
 describe("remote catalog provider", () => {
 	it("parses keyed catalogs, sends version headers, observes the refresh TTL, and supports forced refreshes", async () => {
+		const timeoutSpy = vi.spyOn(AbortSignal, "timeout");
 		const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(
 			async () =>
 				new Response(JSON.stringify({ dynamic: model("dynamic") }), {
@@ -92,6 +93,7 @@ describe("remote catalog provider", () => {
 		expect(fetchSpy.mock.calls[0]?.[1]?.headers).toMatchObject({
 			"User-Agent": expect.stringContaining(`pi/${VERSION}`),
 		});
+		expect(timeoutSpy).toHaveBeenCalledWith(4_000);
 	});
 
 	it("prefers the newer of the generated and remote catalogs", async () => {

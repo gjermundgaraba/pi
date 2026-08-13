@@ -7,7 +7,9 @@ export interface FetchRetryOptions {
 	maxRetries?: number;
 	/** Retry transient HTTP responses as well as transport failures. Defaults to true. */
 	retryOnStatus?: boolean;
-	/** Per-attempt timeout. A new timeout is created for every attempt. */
+	/** Retryable timeout for each attempt. A new timeout is created for every attempt. */
+	attemptTimeoutMs?: number;
+	/** Overall time budget shared by all attempts. */
 	timeoutMs?: number;
 }
 
@@ -35,14 +37,23 @@ export async function fetchWithRetry(
 	const parentSignal = init?.signal;
 	const timeoutSignal =
 		options.timeoutMs !== undefined && options.timeoutMs > 0 ? AbortSignal.timeout(options.timeoutMs) : undefined;
-	const signal = timeoutSignal
+	const overallSignal = timeoutSignal
 		? parentSignal
 			? AbortSignal.any([parentSignal, timeoutSignal])
 			: timeoutSignal
 		: parentSignal;
 
 	for (let attempt = 0; ; attempt++) {
-		signal?.throwIfAborted();
+		overallSignal?.throwIfAborted();
+		const attemptTimeoutSignal =
+			options.attemptTimeoutMs !== undefined && options.attemptTimeoutMs > 0
+				? AbortSignal.timeout(options.attemptTimeoutMs)
+				: undefined;
+		const signal = attemptTimeoutSignal
+			? overallSignal
+				? AbortSignal.any([overallSignal, attemptTimeoutSignal])
+				: attemptTimeoutSignal
+			: overallSignal;
 
 		try {
 			const response = await fetch(input, signal ? { ...init, signal } : init);
@@ -58,7 +69,7 @@ export async function fetchWithRetry(
 			if (
 				parentSignal?.aborted ||
 				timeoutSignal?.aborted ||
-				(error instanceof Error && error.name === "AbortError" && timeoutSignal === undefined) ||
+				(error instanceof Error && error.name === "AbortError" && !attemptTimeoutSignal?.aborted) ||
 				attempt >= maxRetries
 			) {
 				throw error;
